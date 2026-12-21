@@ -65,7 +65,7 @@ final class ContinueCard extends LinearLayout {
         LayoutParams cp = new LayoutParams(dp(400), dp(POSTER_H + 16)); cp.topMargin = dp(6);
         addView(card, cp);
 
-        FrameLayout frame = new FrameLayout(c); frame.setBackgroundColor(0xFF1C2238);
+        FrameLayout frame = new FrameLayout(c); frame.setBackgroundColor(0x26FFFFFF);   // glass too, seen while a poster loads
         frame.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(8)); }
         });
@@ -159,13 +159,17 @@ final class ContinueCard extends LinearLayout {
         io.execute(() -> {
             if (!src.equals(shownPoster)) return;   // already paged past
             Bitmap b = load(app, src, width);
-            post(() -> { if (src.equals(shownPoster)) poster.setImageBitmap(b); });
+            post(() -> {
+                if (!src.equals(shownPoster)) return;
+                poster.setImageBitmap(b); poster.setAlpha(0f); poster.animate().alpha(1f).setDuration(150).start();
+            });
         });
     }
 
+    /** The glass stays as see-through when focused: the card grows and its edge turns into the dock glass's. */
     private void paint(boolean focused) {
-        background.setColor(focused ? 0xE6283250 : 0x8C0A0E1E);
-        background.setStroke(Math.max(1, dp(1)), focused ? 0x80FFFFFF : 0x1AFFFFFF);
+        background.setColor(0x8C0A0E1E);
+        background.setStroke(Math.max(1, dp(1)), focused ? 0x4DFFFFFF : 0x1AFFFFFF);
     }
 
     private TextView text(int sp, int color, boolean bold) {

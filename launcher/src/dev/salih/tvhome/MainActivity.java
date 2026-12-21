@@ -344,9 +344,10 @@ public class MainActivity extends Activity {
         // Continue watching: a card above the dock, on the left under the clock
         continueCard = new ContinueCard(this);
         continueSlot = new FrameLayout(this); continueSlot.setClipChildren(false); continueSlot.setClipToPadding(false);
+        continueSlot.setPadding(dp(16), dp(16), dp(16), dp(16));   // room to grow when focused: the root clips at the slot's edge
         continueSlot.addView(continueCard);
         FrameLayout.LayoutParams cw = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
-        cw.setMargins(dp(48), 0, 0, dp(200));
+        cw.setMargins(dp(32), 0, 0, dp(184));
         root.addView(continueSlot, cw);
 
         // Focused app name above the dock
