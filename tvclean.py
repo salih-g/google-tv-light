@@ -424,6 +424,7 @@ def cmd_home(dev, args):
 
 OUR_HOME = "dev.salih.tvhome/.MainActivity"
 OUR_KEYS = "dev.salih.tvhome/.KeyService"
+OUR_SESSIONS = "dev.salih.tvhome/dev.salih.tvhome.SessionListener"
 
 
 def expected_states() -> dict:
@@ -479,6 +480,12 @@ def cmd_check(dev, args):
         if "allow" not in sh(dev, "appops get dev.salih.tvhome APP_AUTO_START"):
             drift.append("TCL auto-start not allowed for the launcher (the key service can't bind)")
             actions.append("appops set dev.salih.tvhome APP_AUTO_START allow")
+        if "READ_TV_LISTINGS: granted=true" not in sh(dev, f"dumpsys package {OUR_HOME.split('/')[0]} | grep READ_TV_LISTINGS"):
+            drift.append("Home can't read what to continue watching (READ_TV_LISTINGS)")
+            actions.append(f"pm grant {OUR_HOME.split('/')[0]} android.permission.READ_TV_LISTINGS")
+        if OUR_SESSIONS not in sh(dev, "settings get secure enabled_notification_listeners"):
+            drift.append("Home can't see where YouTube videos were left (media session access)")
+            actions.append(f"cmd notification allow_listener {OUR_SESSIONS}")
     print(f"screensaver: {sh(dev, 'settings get secure screensaver_components')}")
     for d in drift:
         print(f"  drift {d}")
