@@ -100,4 +100,7 @@
     <string name="moving">Moving %1$s: arrows to move, OK to finish</string>
     <string name="wallpaper">Wallpaper</string>
     <string name="photos">Photos</string>
+    <string name="continue_watching">Continue watching</string>
+    <string name="minutes_left">%1$d min left</string>
+    <string name="hours_left">%1$d h %2$d min left</string>
 </resources>

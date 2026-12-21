@@ -12,6 +12,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
+import android.database.ContentObserver;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -96,6 +97,8 @@ public class MainActivity extends Activity {
     private Wallpapers wallpapers;
     private List<App> apps = new ArrayList<>();
     private View lastDockFocus;
+    private ContinueCard continueCard;
+    private FrameLayout continueSlot;   // faded with the rest of Home; the card inside is gone while there is nothing to continue
     private PopupWindow inputsPopup;
     private View guardPill;   // shown once AdGuard Home is set up in Home settings
     private boolean receiverRegistered;
@@ -124,7 +127,7 @@ public class MainActivity extends Activity {
         loadApps();
         gridOnResume = KeyService.ACTION_SHOW_APPS.equals(getIntent().getAction());
         // First paint: UI fades in over the wallpaper instead of popping.
-        for (View v : new View[]{clock, greeting, pills, dockScroll, hint}) { v.setAlpha(0f); v.animate().alpha(1f).setDuration(600).setStartDelay(150).start(); }
+        for (View v : new View[]{clock, greeting, pills, continueSlot, dockScroll, hint}) { v.setAlpha(0f); v.animate().alpha(1f).setDuration(600).setStartDelay(150).start(); }
     }
 
     /** Set by the T key (KeyService) so the all-apps grid, not the dock, shows when the launcher comes up. */
@@ -151,6 +154,9 @@ public class MainActivity extends Activity {
         Sky.refresh(this, false, this::updateWeather);
         guardPill.setVisibility(Guard.configured(this) ? View.VISIBLE : View.GONE);
         refreshGuard();
+        refreshContinue.run();
+        if (Continue.allowed(this)) getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, continueChanged);
+        getContentResolver().registerContentObserver(ContinueProvider.ITEMS, false, continueChanged);
         loadApps(); // picks up installs that happened while another app was in front
         if (prefs.getBoolean(Usage.PREF, false)) {
             Context app = getApplicationContext();
@@ -166,6 +172,8 @@ public class MainActivity extends Activity {
         super.onPause();
         stopMoving();
         wallpapers.stop();
+        getContentResolver().unregisterContentObserver(continueChanged);
+        handler.removeCallbacks(refreshContinue);
         handler.removeCallbacks(minuteTick);
         handler.removeCallbacks(guardRefresh);   // onResume asks again
         if (receiverRegistered) { unregisterReceiver(packageReceiver); receiverRegistered = false; }
@@ -177,6 +185,12 @@ public class MainActivity extends Activity {
         // onResume follows and decides what shows: the grid for the T key, otherwise the dock (Home pressed on top)
         gridOnResume = KeyService.ACTION_SHOW_APPS.equals(intent.getAction());
     }
+
+    /** An app saves where a video was left only as Home comes up, often as several rows: one refresh once they settle. */
+    private final Runnable refreshContinue = () -> continueCard.refresh(() -> showDock(false));
+    private final ContentObserver continueChanged = new ContentObserver(handler) {
+        @Override public void onChange(boolean self) { handler.removeCallbacks(refreshContinue); handler.postDelayed(refreshContinue, 300); }
+    };
 
     /**
      * The TV's own navigation sound. ViewRootImpl plays it for key-driven focus moves, except inside
@@ -326,6 +340,14 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams pr = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         pr.setMargins(0, dp(38), dp(48), 0);
         root.addView(pills, pr);
+
+        // Continue watching: a card above the dock, on the left under the clock
+        continueCard = new ContinueCard(this);
+        continueSlot = new FrameLayout(this); continueSlot.setClipChildren(false); continueSlot.setClipToPadding(false);
+        continueSlot.addView(continueCard);
+        FrameLayout.LayoutParams cw = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+        cw.setMargins(dp(48), 0, 0, dp(200));
+        root.addView(continueSlot, cw);
 
         // Focused app name above the dock
         focusedName = text(18, true, 0xFFFFFFFF);
@@ -714,7 +736,7 @@ public class MainActivity extends Activity {
             gridPanel.animate().alpha(0f).translationY(dp(40)).setDuration(220).setInterpolator(new AccelerateDecelerateInterpolator())
                     .withEndAction(() -> gridPanel.setVisibility(View.GONE)).start();
         } else gridPanel.setVisibility(View.GONE);
-        for (View v : new View[]{dockScroll, focusedName, hint, pills, clock, greeting}) {
+        for (View v : new View[]{dockScroll, continueSlot, focusedName, hint, pills, clock, greeting}) {
             v.setVisibility(View.VISIBLE);
             if (animate) v.animate().alpha(1f).setDuration(220).start(); else v.setAlpha(1f);
         }
@@ -732,7 +754,9 @@ public class MainActivity extends Activity {
         for (View v : new View[]{focusedName, hint, pills, clock, greeting}) v.animate().alpha(0f).setDuration(160).start();
         prevFocus = null; // programmatic move, no sound
         if (grid.getChildCount() > 0) grid.getChildAt(0).requestFocus();
-        dockScroll.animate().alpha(0f).setDuration(160).withEndAction(() -> dockScroll.setVisibility(View.INVISIBLE)).start();
+        // invisible, not just transparent: these lie under the grid and could take its focus
+        for (View v : new View[]{dockScroll, continueSlot})
+            v.animate().alpha(0f).setDuration(160).withEndAction(() -> v.setVisibility(View.INVISIBLE)).start();
     }
 
     // ---------- inputs ----------

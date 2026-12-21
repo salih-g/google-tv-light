@@ -100,4 +100,7 @@
     <string name="moving">%1$s taşınıyor: oklarla taşı, bitirmek için OK</string>
     <string name="wallpaper">Duvar kâğıdı</string>
     <string name="photos">Fotoğraflar</string>
+    <string name="continue_watching">İzlemeye devam et</string>
+    <string name="minutes_left">%1$d dk kaldı</string>
+    <string name="hours_left">%1$d sa %2$d dk kaldı</string>
 </resources>
