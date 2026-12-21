@@ -9,7 +9,7 @@ everything from scratch after every switch. Two things fixed it, both reversible
    and "cleaner" apps to sleep in supervised batches, with a protected list it refuses to touch,
    a snapshot before every change and a one-command restore.
 2. **`launcher/`** – a 3.7 MB Apple TV-style home screen: a dock of your apps, time-of-day
-   wallpapers, inputs/Wi-Fi/settings pills, no content rows, no network access.
+   wallpapers, inputs/Wi-Fi/settings pills, no ads, no recommendation rows.
 
 ![Home screen on the TV](docs/screenshot.jpg)
 
@@ -162,6 +162,12 @@ standby (read from the TV's CEC service through its own ADB, read-only; Android 
 this, and this TV reports an empty port and a sleeping device the same way). Empty ports fold into
 *Other inputs*.
 
+**Continue watching.** A card above the dock shows what was left half-watched in Disney+, Netflix, Prime
+Video, YouTube and the other apps that tell the TV: picture, episode, time left. Left and right go through the
+others, OK opens it where it was left, a long press hides it until it is watched again. A tablet or a script can
+read the same list and open an entry over ADB. Turn it on once with `tvclean.py check --fix --yes`; the commands,
+the fields and where the entries come from are in [docs/continue-watching.md](docs/continue-watching.md).
+
 **Dock.** A glass slab slides to the focused app and a soft light in the app's own colour rises
 from below; both are drawn once per move, nothing animates while idle.
 
@@ -212,7 +218,7 @@ The [Perflyst Smart-TV list](https://perflyst.github.io/PiHoleBlocklist/SmartTV.
 | `uninstall <plan>` | remove Play Store apps (refuses system packages) |
 | `remove <plan>` / `readd <plan>` | uninstall a system package for user 0 only / bring it back |
 | `install <apk> [--grant=pkg:perm]` | push and install an APK (brings Home back if it reinstalled Home) |
-| `check [--fix]` | compare packages, Home and the key service with `plans/`; `--fix` puts them back (exit 1 = drift) |
+| `check [--fix]` | compare packages, Home, the key service and Home's permissions with `plans/`; `--fix` puts them back (exit 1 = drift) |
 | `themes <file.json>` | send Home's photo-less themes |
 | `screenshot <out.png>` | what the TV shows |
 | `home check` / `home set <component>` / `home reset` | the Home key |
@@ -234,6 +240,6 @@ Code is MIT ([LICENSE](LICENSE)). Wallpapers and icons have their own licenses, 
 [`launcher/wallpapers/CREDITS.md`](launcher/wallpapers/CREDITS.md). Inspired by
 [mihirgupta0900/tv-home](https://github.com/mihirgupta0900/tv-home). The in-TV ADB client and the crash
 watchdog idea come from [Free My TV](https://github.com/simbasjungles/free-my-tv) (MIT). The volume fix,
-the CEC inputs menu, the drift check and several Home ideas come from
+the CEC inputs menu, the drift check, the continue-watching rules and several Home ideas come from
 [cleanyourtv](https://github.com/Gathin23/cleanyourtv) (MIT). Weather data by
 [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). Weather icons: [Material Symbols](https://fonts.google.com/icons) (Apache 2.0).

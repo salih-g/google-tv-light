@@ -9,7 +9,7 @@ geçişte her şey sıfırdan yükleniyordu. İki şey düzeltti; ikisi de geri 
    ve "temizleyici" uygulamalarını gruplar hâlinde uyutur; dokunmayı reddettiği bir koruma listesi,
    her değişiklikten önce snapshot ve tek komutla geri alma vardır.
 2. **`launcher/`** – 3,7 MB'lık Apple TV tarzı ana ekran: uygulamalarından oluşan bir dock, günün
-   saatine göre değişen duvar kağıtları, Girişler/Wi-Fi/Ayarlar pilleri; içerik satırı yok, internet izni yok.
+   saatine göre değişen duvar kağıtları, Girişler/Wi-Fi/Ayarlar pilleri; reklam ve öneri satırı yok.
 
 ![TV'de ana ekran](docs/screenshot.jpg)
 
@@ -161,6 +161,12 @@ tanıdığı konsol ya da oynatıcı açıkken yeşil, beklemedeyken kırmızı 
 kendi ADB'si üzerinden, salt okunur; Android bunu uygulamalara vermiyor ve bu TV boş portla uyuyan
 cihazı aynı bildiriyor). Boş portlar *Diğer girişler* altında katlanır.
 
+**İzlemeye devam et.** Dock'un üstündeki kart Disney+, Netflix, Prime Video, YouTube ve TV'ye haber veren diğer
+uygulamalarda yarım kalanı gösterir: görsel, bölüm, kalan süre. Sol ve sağ diğerlerine geçer, OK kaldığı yerden
+açar, uzun basmak yeniden izlenene kadar gizler. Bir tablet ya da betik aynı listeyi ADB ile okuyup bir içeriği
+açabilir. Bir kez `tvclean.py check --fix --yes` ile açılır; komutlar, alanlar ve kayıtların nereden geldiği
+[docs/continue-watching.md](docs/continue-watching.md) dosyasında (İngilizce).
+
 **Dock.** Odaklanan uygulamaya bir cam levha kayar ve alttan uygulamanın kendi renginde yumuşak bir
 ışık yükselir; ikisi de her harekette bir kez çizilir, boştayken hiçbir şey animasyon yapmaz.
 
@@ -212,7 +218,7 @@ içeriği). [Perflyst Smart-TV listesi](https://perflyst.github.io/PiHoleBlockli
 | `uninstall <plan>` | Play Store uygulamalarını kaldır (sistem paketlerini reddeder) |
 | `remove <plan>` / `readd <plan>` | sistem paketini yalnızca kullanıcı için kaldır / geri getir |
 | `install <apk> [--grant=pkg:izin]` | APK gönder ve kur (ana ekranı yeniden kurduysa geri getirir) |
-| `check [--fix]` | paketleri, ana ekranı ve tuş servisini `plans/` ile karşılaştır; `--fix` geri koyar (çıkış 1 = sapma) |
+| `check [--fix]` | paketleri, ana ekranı, tuş servisini ve ana ekranın izinlerini `plans/` ile karşılaştır; `--fix` geri koyar (çıkış 1 = sapma) |
 | `themes <dosya.json>` | ana ekranın fotoğrafsız temalarını gönder |
 | `screenshot <çıktı.png>` | TV'nin gösterdiği |
 | `home check` / `home set <bileşen>` / `home reset` | Home tuşu |
@@ -234,6 +240,6 @@ Kod MIT ([LICENSE](LICENSE)). Duvar kağıtları ve ikonların kendi lisansları
 [`launcher/wallpapers/CREDITS.md`](launcher/wallpapers/CREDITS.md) dosyasındadır.
 [mihirgupta0900/tv-home](https://github.com/mihirgupta0900/tv-home) projesinden ilham alınmıştır. TV içi ADB
 istemcisi ve çökme koruması fikri [Free My TV](https://github.com/simbasjungles/free-my-tv)'den (MIT). Ses
-düzeltmesi, CEC'li girişler menüsü, sapma kontrolü ve birkaç ana ekran fikri
+düzeltmesi, CEC'li girişler menüsü, sapma kontrolü, izlemeye devam kuralları ve birkaç ana ekran fikri
 [cleanyourtv](https://github.com/Gathin23/cleanyourtv)'den (MIT). Hava
 verisi [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). Hava ikonları: [Material Symbols](https://fonts.google.com/icons) (Apache 2.0).
