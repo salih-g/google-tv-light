@@ -344,10 +344,9 @@ public class MainActivity extends Activity {
         // Continue watching: a card above the dock, on the left under the clock
         continueCard = new ContinueCard(this);
         continueSlot = new FrameLayout(this); continueSlot.setClipChildren(false); continueSlot.setClipToPadding(false);
-        continueSlot.setPadding(dp(16), dp(16), dp(16), dp(16));   // room to grow when focused: the root clips at the slot's edge
         continueSlot.addView(continueCard);
         FrameLayout.LayoutParams cw = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
-        cw.setMargins(dp(32), 0, 0, dp(184));
+        cw.setMargins(dp(48), 0, 0, dp(200));
         root.addView(continueSlot, cw);
 
         // Focused app name above the dock
@@ -502,6 +501,7 @@ public class MainActivity extends Activity {
         int w = dp(112), h = dp(63);
         for (App a : order) {
             View tile = tile(a, w, h);
+            tile.setId(View.generateViewId()); tile.setNextFocusUpId(continueCard.focusId());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h); lp.setMargins(dp(7), 0, dp(7), 0);
             dock.addView(tile, lp);
             if (lastDockFocus == null || a.pkg.equals(focusedPkg)) lastDockFocus = tile;
@@ -539,6 +539,7 @@ public class MainActivity extends Activity {
             if (f && v.getParent() == dock) { // the grid shows no floating name
                 setFocusedName(a.label);
                 lastDockFocus = v; centerInDock(v);
+                continueCard.setBelow(v.getId());
             }
         });
         card.setOnLongClickListener(v -> { showTileMenu(v, a); return true; });

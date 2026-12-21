@@ -37,17 +37,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Home's "Continue watching" card: one entry at a time, left/right for the others, OK opens it where it was left, a long
- * press hides it. One view and one poster in memory however long the list is; nothing moves while idle.
+ * Home's "Continue watching": a small chip with the latest entry, which opens into a card while focused. The card shows
+ * one entry at a time, left/right for the others, OK opens it where it was left, a long press hides it. One view and one poster in memory however long the list is; nothing moves while idle.
  */
 final class ContinueCard extends LinearLayout {
-    private static final int POSTER_W = 128, POSTER_H = 72, MAX_POSTER_BYTES = 3 * 1024 * 1024;
+    private static final int POSTER_W = 128, POSTER_H = 72, CHIP_W = 46, CHIP_H = 26, MAX_POSTER_BYTES = 3 * 1024 * 1024;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private final LinearLayout card;
-    private final GradientDrawable background = new GradientDrawable();
+    private final LinearLayout card, words;
+    private final FrameLayout frame;
     private final ImageView poster;
     private final View bar;
-    private final TextView title, episode, left, count;
+    private final TextView heading, title, episode, left, count;
     private List<Entry> entries = new ArrayList<>();
     private int at;
     private volatile String shownPoster;   // read by the loader to skip what was paged past
@@ -55,39 +55,44 @@ final class ContinueCard extends LinearLayout {
     ContinueCard(Context c) {
         super(c);
         setOrientation(VERTICAL); setClipChildren(false); setClipToPadding(false); setVisibility(GONE);
-        TextView heading = text(13, 0xB3FFFFFF, false); heading.setText(R.string.continue_watching);
+        heading = text(13, 0xB3FFFFFF, false); heading.setText(R.string.continue_watching);
         heading.setShadowLayer(8f, 0f, 2f, 0x80000000);
         addView(heading);
 
         card = new LinearLayout(c); card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(8), dp(8), dp(14), dp(8)); card.setFocusable(true); card.setClickable(true); card.setLongClickable(true);
-        background.setCornerRadius(dp(14)); card.setBackground(background); paint(false);
-        LayoutParams cp = new LayoutParams(dp(400), dp(POSTER_H + 16)); cp.topMargin = dp(6);
+        card.setId(View.generateViewId()); card.setFocusable(true); card.setClickable(true); card.setLongClickable(true);
+        GradientDrawable background = new GradientDrawable(); background.setCornerRadius(dp(14)); background.setColor(0x8C0A0E1E); background.setStroke(Math.max(1, dp(1)), 0x1AFFFFFF); card.setBackground(background);
+        LayoutParams cp = new LayoutParams(0, 0); cp.topMargin = dp(6);
         addView(card, cp);
 
-        FrameLayout frame = new FrameLayout(c); frame.setBackgroundColor(0x26FFFFFF);   // glass too, seen while a poster loads
+        frame = new FrameLayout(c); frame.setBackgroundColor(0x26FFFFFF);   // glass too, seen while a poster loads
         frame.setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(8)); }
+            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(card.isFocused() ? 8 : 5)); }
         });
         frame.setClipToOutline(true);
         poster = new ImageView(c); poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
         frame.addView(poster, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         bar = new View(c); bar.setBackgroundColor(0xFFFFFFFF);
         frame.addView(bar, new FrameLayout.LayoutParams(0, dp(3), Gravity.BOTTOM | Gravity.START));
-        card.addView(frame, new LayoutParams(dp(POSTER_W), dp(POSTER_H)));
+        card.addView(frame);
 
-        LinearLayout words = new LinearLayout(c); words.setOrientation(VERTICAL);
+        words = new LinearLayout(c); words.setOrientation(VERTICAL);
         title = text(16, 0xFFFFFFFF, true); episode = text(13, 0xCCFFFFFF, false); left = text(12, 0x99FFFFFF, false);
         words.addView(title); words.addView(episode); words.addView(left);
-        LayoutParams wp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); wp.setMarginStart(dp(12));
-        card.addView(words, wp);
+        card.addView(words);
         count = text(12, 0x99FFFFFF, false);
         LayoutParams np = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT); np.setMarginStart(dp(10));
         card.addView(count, np);
 
+        open(false);
+        // Focus shows in the size alone: any lighter fill or edge reads as a white haze over the glass.
         card.setOnFocusChangeListener((v, f) -> {
-            paint(f);
-            v.animate().scaleX(f ? 1.05f : 1f).scaleY(f ? 1.05f : 1f).setDuration(180).start();
+            open(f);
+            if (!f && at != 0 && !entries.isEmpty()) { at = 0; bind(); }   // the chip is always the latest one
+            card.animate().cancel();
+            card.setPivotX(0f); card.setPivotY(dp(f ? POSTER_H + 16 : CHIP_H + 12));
+            card.setScaleX(f ? 0.85f : 1f); card.setScaleY(f ? 0.85f : 1f);
+            if (f) card.animate().scaleX(1f).scaleY(1f).setDuration(180).start();
         });
         card.setOnKeyListener((v, code, e) -> {
             if (code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
@@ -96,6 +101,36 @@ final class ContinueCard extends LinearLayout {
         });
         card.setOnClickListener(v -> { if (!Continue.open(getContext(), entries.get(at))) left.setText(R.string.could_not_open); });
         card.setOnLongClickListener(v -> { Continue.hide(getContext(), entries.get(at)); return true; });   // the list comes back without it
+    }
+
+    /** Where Up from the dock leads: by position alone, the tiles on the right would skip past it to the pills. */
+    int focusId() { return card.getId(); }
+
+    /** The tile that Down goes back to. */
+    void setBelow(int id) { card.setNextFocusDownId(id); }
+
+    /** The whole card, or the chip. */
+    private void open(boolean whole) {
+        int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
+        card.setPadding(dp(whole ? 8 : 6), dp(whole ? 8 : 6), dp(14), dp(whole ? 8 : 6));
+        ViewGroup.LayoutParams cp = card.getLayoutParams();
+        cp.width = whole ? dp(400) : wrap; cp.height = dp(whole ? POSTER_H + 16 : CHIP_H + 12); card.setLayoutParams(cp);
+        frame.setLayoutParams(new LayoutParams(posterWidth(whole), dp(whole ? POSTER_H : CHIP_H))); frame.invalidateOutline();
+        LayoutParams wp = whole ? new LayoutParams(0, wrap, 1f) : new LayoutParams(wrap, wrap);
+        wp.setMarginStart(dp(whole ? 12 : 9)); words.setLayoutParams(wp);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, whole ? 16 : 13); title.setMaxWidth(whole ? Integer.MAX_VALUE : dp(180));
+        for (View v : new View[]{heading, left, count}) v.setVisibility(whole ? VISIBLE : GONE);
+        episode.setVisibility(whole && episode.length() > 0 ? VISIBLE : GONE);
+        progress(whole);
+    }
+
+    private int posterWidth(boolean whole) { return dp(whole ? POSTER_W : CHIP_W); }
+
+    private void progress(boolean whole) {
+        if (at >= entries.size()) return;
+        ViewGroup.LayoutParams lp = bar.getLayoutParams();
+        lp.width = Math.round(posterWidth(whole) * Math.max(0f, entries.get(at).progress())); lp.height = dp(whole ? 3 : 2);
+        bar.setLayoutParams(lp);
     }
 
     /** Reads the list in the background and shows it; onEmpty runs if that takes the focused card away. */
@@ -119,7 +154,7 @@ final class ContinueCard extends LinearLayout {
         entries = fresh; labels = names; at = 0;
         if (fresh.isEmpty()) {
             boolean focused = card.isFocused();
-            setVisibility(GONE);
+            setVisibility(GONE); card.setVisibility(GONE);   // the card's own too: Up looks only at that
             if (focused) onEmpty.run();
             return;
         }
@@ -127,7 +162,7 @@ final class ContinueCard extends LinearLayout {
             at = Math.min(was, fresh.size() - 1);   // it was hidden: its neighbour takes its place
             for (int i = 0; i < fresh.size(); i++) if (fresh.get(i).id().equals(current)) at = i;
         }
-        setVisibility(VISIBLE);
+        setVisibility(VISIBLE); card.setVisibility(VISIBLE);
         bind();
     }
 
@@ -143,14 +178,13 @@ final class ContinueCard extends LinearLayout {
         Entry e = entries.get(at);
         title.setText(e.title);
         String line = e.episodeLine();
-        episode.setText(line); episode.setVisibility(line == null ? GONE : VISIBLE);
+        episode.setText(line); episode.setVisibility(line == null || !card.isFocused() ? GONE : VISIBLE);
         int min = e.minutesLeft();
         String time = min < 0 ? "" : " · " + (min < 60 ? getResources().getString(R.string.minutes_left, min)
                 : getResources().getString(R.string.hours_left, min / 60, min % 60));
         left.setText(labels.get(at) + time);
         count.setText(entries.size() > 1 ? (at + 1) + "/" + entries.size() : "");
-        ViewGroup.LayoutParams lp = bar.getLayoutParams();
-        lp.width = Math.round(dp(POSTER_W) * Math.max(0f, e.progress())); bar.setLayoutParams(lp);
+        progress(card.isFocused());
         if (e.poster != null && e.poster.equals(shownPoster)) return;
         shownPoster = e.poster; poster.setImageDrawable(null);
         if (e.poster == null) return;
@@ -164,12 +198,6 @@ final class ContinueCard extends LinearLayout {
                 poster.setImageBitmap(b); poster.setAlpha(0f); poster.animate().alpha(1f).setDuration(150).start();
             });
         });
-    }
-
-    /** The glass stays as see-through when focused: the card grows and its edge turns into the dock glass's. */
-    private void paint(boolean focused) {
-        background.setColor(0x8C0A0E1E);
-        background.setStroke(Math.max(1, dp(1)), focused ? 0x4DFFFFFF : 0x1AFFFFFF);
     }
 
     private TextView text(int sp, int color, boolean bold) {

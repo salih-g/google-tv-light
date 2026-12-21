@@ -161,8 +161,8 @@ tanıdığı konsol ya da oynatıcı açıkken yeşil, beklemedeyken kırmızı 
 kendi ADB'si üzerinden, salt okunur; Android bunu uygulamalara vermiyor ve bu TV boş portla uyuyan
 cihazı aynı bildiriyor). Boş portlar *Diğer girişler* altında katlanır.
 
-**İzlemeye devam et.** Dock'un üstündeki kart Disney+, Netflix, Prime Video, YouTube ve TV'ye haber veren diğer
-uygulamalarda yarım kalanı gösterir: görsel, bölüm, kalan süre. Sol ve sağ diğerlerine geçer, OK kaldığı yerden
+**İzlemeye devam et.** Dock'un üstündeki küçük etiket Disney+, Netflix, Prime Video, YouTube ve TV'ye haber veren diğer
+uygulamalarda yarım kalanı gösterir; Yukarı basınca bölümü ve kalan süreyi gösteren karta açılır. Sol ve sağ diğerlerine geçer, OK kaldığı yerden
 açar, uzun basmak yeniden izlenene kadar gizler. Bir tablet ya da betik aynı listeyi ADB ile okuyup bir içeriği
 açabilir. Bir kez `tvclean.py check --fix --yes` ile açılır; komutlar, alanlar ve kayıtların nereden geldiği
 [docs/continue-watching.md](docs/continue-watching.md) dosyasında (İngilizce).

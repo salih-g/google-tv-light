@@ -162,8 +162,8 @@ standby (read from the TV's CEC service through its own ADB, read-only; Android 
 this, and this TV reports an empty port and a sleeping device the same way). Empty ports fold into
 *Other inputs*.
 
-**Continue watching.** A card above the dock shows what was left half-watched in Disney+, Netflix, Prime
-Video, YouTube and the other apps that tell the TV: picture, episode, time left. Left and right go through the
+**Continue watching.** A small chip above the dock shows what was left half-watched in Disney+, Netflix, Prime
+Video, YouTube and the other apps that tell the TV; Up opens it into a card with the episode and time left. Left and right go through the
 others, OK opens it where it was left, a long press hides it until it is watched again. A tablet or a script can
 read the same list and open an entry over ADB. Turn it on once with `tvclean.py check --fix --yes`; the commands,
 the fields and where the entries come from are in [docs/continue-watching.md](docs/continue-watching.md).
