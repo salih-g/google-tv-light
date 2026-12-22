@@ -10,18 +10,23 @@ import android.media.tv.TvContract;
 import android.media.tv.TvInputManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.util.Log;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
- * The change stream for the wall panel (docs/panel.md): one JSON line per change in the log under the tag
- * TvHomePanel, read with `logcat -v raw -s TvHomePanel:I`. Lines come from Android's own change notices (broadcasts,
- * observers, session callbacks), never from a timer. SessionListener starts it, since that service lives as long as
- * Home may follow media sessions; while it runs, "now" lines come from there too.
+ * The change stream for the wall panel (docs/panel.md): one JSON line per change, sent to the clients of PanelSocket,
+ * never to the system log (titles stay off it). Lines come from Android's own change notices (broadcasts, observers,
+ * session callbacks), never from a timer. SessionListener starts it, since that service lives as long as Home may
+ * follow media sessions; while it runs, "now" lines come from there too. Every line goes out with Panel.class held,
+ * the lock PanelSocket takes to give a new client the current state, so none comes before or in between.
  */
 final class Panel {
     static final String TAG = "TvHomePanel";
@@ -36,12 +41,19 @@ final class Panel {
     // ---------- lines ----------
 
     static synchronized void emit(String kind, JSONObject fields) {
+        if (watch == null) return;   // nobody can be connected
+        String line = line(kind, fields);
+        if (line != null) watch.socket.send(line);
+    }
+
+    private static String line(String kind, JSONObject fields) {
         try {
             JSONObject line = new JSONObject().put("kind", kind).put("at", System.currentTimeMillis());
             for (java.util.Iterator<String> k = fields.keys(); k.hasNext(); ) { String key = k.next(); line.put(key, fields.get(key)); }
-            Log.i(TAG, line.toString());
+            return line.toString();
         } catch (JSONException e) {
-            Log.w("TvHomePanelError", "line not written", e);
+            Log.w(TAG, "line not written", e);
+            return null;
         }
     }
 
@@ -55,9 +67,14 @@ final class Panel {
     /** A list the panel should read again: "apps", "continue" or "input". */
     static void changed(String kind) { emit(kind, fields("changed", true)); }
 
-    /** The whole now-playing snapshot, when it differs from the last one written. */
+    /**
+     * The whole now-playing snapshot, when it differs from the last one written. position_at_ms is left out of the
+     * comparison: it is worked out from two clocks on every snapshot. A seek still goes out, as position_ms changes.
+     */
     static synchronized void now(Map<String, Object> row) {
-        String s = Now.json(row).toString();
+        JSONObject o = Now.json(row);
+        o.remove("position_at_ms");
+        String s = o.toString();
         if (s.equals(lastNow)) return;
         lastNow = s;
         emit("now", Now.json(row));
@@ -67,13 +84,28 @@ final class Panel {
     static void inputSwitched(Context c, String id) { emit("input", fields("current", id)); }
 
     static synchronized void volume(Context c) {
-        AudioManager am = c.getSystemService(AudioManager.class);
-        int level = am.getStreamVolume(AudioManager.STREAM_MUSIC), max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-        boolean muted = am.isStreamMute(AudioManager.STREAM_MUSIC);
-        String key = level + "/" + max + "/" + muted;
+        JSONObject v = volumeFields(c);
+        String key = v.toString();
         if (key.equals(lastVolume)) return;   // Android sends one notice per stream that follows music
         lastVolume = key;
-        emit("volume", fields("level", level, "max", max, "muted", muted));
+        emit("volume", v);
+    }
+
+    private static JSONObject volumeFields(Context c) {
+        AudioManager am = c.getSystemService(AudioManager.class);
+        return fields("level", am.getStreamVolume(AudioManager.STREAM_MUSIC), "max", am.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                "muted", am.isStreamMute(AudioManager.STREAM_MUSIC));
+    }
+
+    /** What a new client gets first: now, volume, screen, then a "changed" line for each list. Runs with the lock held. */
+    private static List<String> hello(Context c) {
+        List<String> out = new ArrayList<>();
+        out.add(line("now", Now.json(Now.snapshot(c, Now.sessions(c)))));
+        out.add(line("volume", volumeFields(c)));
+        out.add(line("screen", fields("on", c.getSystemService(PowerManager.class).isInteractive())));
+        for (String list : new String[]{"input", "apps", "continue"}) out.add(line(list, fields("changed", true)));
+        out.removeIf(java.util.Objects::isNull);
+        return out;
     }
 
     // ---------- watching ----------
@@ -82,7 +114,11 @@ final class Panel {
 
     static synchronized void start(Context context) {
         if (watch != null) return;
-        watch = new Watch(context.getApplicationContext());
+        try {
+            watch = new Watch(context.getApplicationContext());
+        } catch (IOException e) {   // the socket's name is taken: another copy of Home still holds it
+            Log.w(TAG, "panel socket not opened", e);
+        }
     }
 
     static synchronized void stop() {
@@ -93,6 +129,7 @@ final class Panel {
 
     private static final class Watch {
         private final Context c;
+        final PanelSocket socket;
         private final Runnable continueChanged = () -> changed("continue");
 
         private final BroadcastReceiver volume = new BroadcastReceiver() {
@@ -122,8 +159,9 @@ final class Panel {
             @Override public void onInputUpdated(String id) { changed("input"); }
         };
 
-        Watch(Context c) {
+        Watch(Context c) throws IOException {
             this.c = c;
+            socket = new PanelSocket(Panel.class, () -> hello(c));
             IntentFilter v = new IntentFilter(VOLUME_CHANGED); v.addAction(MUTE_CHANGED);
             c.registerReceiver(volume, v);
             IntentFilter s = new IntentFilter(Intent.ACTION_SCREEN_ON); s.addAction(Intent.ACTION_SCREEN_OFF);
@@ -138,6 +176,7 @@ final class Panel {
         }
 
         void close() {
+            socket.close();
             c.unregisterReceiver(volume);
             c.unregisterReceiver(screen);
             c.unregisterReceiver(apps);
