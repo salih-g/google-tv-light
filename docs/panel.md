@@ -168,6 +168,29 @@ session callbacks and the other clients never wait for it. A client whose queue 
 for 40 s, is closed; on reconnecting it gets the current state again. At most 4 clients at once: a fifth closes the
 oldest, which is most likely a dead one.
 
+**Cost on the TV.** With no client connected the stream is one thread waiting in `accept`; notices that arrive are
+dropped at once, nothing is read or built, and there is no timer and no wake lock. With a client: its two threads, one
+thread that reads the state and builds the lines (it ends after 30 s with nothing to do), and at most 256 queued lines
+(about 150 KB at worst). Home's main thread only hands a notice over; it never builds JSON, writes to the socket or
+waits for the lock.
+
+To compare Home before and after an install (read-only):
+
+```bash
+adb shell 'ps -p $(pidof dev.salih.tvhome) -o PID,TCNT,RSS,TIME+,ELAPSED,NAME'
+```
+
+```bash
+adb shell 'dumpsys meminfo dev.salih.tvhome | grep -E "TOTAL PSS|Java Heap|Native Heap"'
+```
+
+```bash
+adb shell 'ps -T -p $(pidof dev.salih.tvhome) -o TID,TIME+,CMD | grep -E "panel|pool"'
+```
+
+`TCNT` is the thread count, `TIME+` the CPU time used since Home started (take it twice, some minutes apart, for a
+rate). Home before this change, 19 h after start, idle on YouTube: 31 threads, RSS 61 MB, PSS 30 MB, 4:13 CPU time.
+
 | `kind` | Fields | When |
 |---|---|---|
 | `now` | the whole `/now` row | a session starts, stops, pauses, seeks or changes title; sent only when something other than `position_at_ms` differs from the last one |

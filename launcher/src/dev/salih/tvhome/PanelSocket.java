@@ -38,7 +38,7 @@ final class PanelSocket {
     private final Hello hello;
     private final LocalServerSocket server;
     private final List<Client> clients = new ArrayList<>();   // guarded by lock
-    private volatile boolean closed;
+    private volatile boolean closed, connected;
 
     /** Binds the socket and starts accepting. `lock` is the one Panel holds while it sends a line. */
     PanelSocket(Object lock, Hello hello) throws IOException {
@@ -48,6 +48,9 @@ final class PanelSocket {
         t.setDaemon(true);
         t.start();
     }
+
+    /** True while a client is connected. */
+    boolean connected() { return connected; }
 
     /** Queues the line for every client; call with the lock held. Never blocks. */
     void send(String line) {
@@ -73,12 +76,14 @@ final class PanelSocket {
                 synchronized (lock) {
                     if (closed) { c.close(); return; }
                     if (clients.size() >= MAX_CLIENTS) clients.get(0).close();   // the oldest is likely a dead one
+                    connected = true;   // first: a change from here on is queued after the first lines
                     for (String line : hello.lines()) c.offer(line);
                     clients.add(c);
                 }
                 c.start();
             } catch (IOException | RuntimeException e) {
                 Log.w(TAG, "client not taken", e);
+                synchronized (lock) { connected = !clients.isEmpty(); }
                 try { s.close(); } catch (IOException ignored) { }
             }
         }
@@ -109,6 +114,7 @@ final class PanelSocket {
                 if (gone) return;
                 gone = true;
                 clients.remove(this);
+                connected = !clients.isEmpty();
                 queue.clear();
                 queue.offer(CLOSE);
             }

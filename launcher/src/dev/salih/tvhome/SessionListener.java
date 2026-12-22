@@ -37,7 +37,6 @@ public final class SessionListener extends NotificationListenerService {
         sessions.addOnActiveSessionsChangedListener(onChange, me);
         follow(sessions.getActiveSessions(me));
         Panel.start(this);
-        Panel.volume(this);
     }
 
     @Override public void onListenerDisconnected() {
@@ -65,7 +64,7 @@ public final class SessionListener extends NotificationListenerService {
         if (now != null) publish();   // not when disconnecting: sessions may still play, the listener just can't see them
     }
 
-    private void publish() { Panel.now(Now.snapshot(this, controllers)); }
+    private void publish() { Panel.sessions(this, controllers); }
 
     /** Any app's session, for the panel's "now" line. */
     private final class Followed extends MediaController.Callback {

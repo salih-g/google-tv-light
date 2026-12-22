@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.database.ContentObserver;
 import android.media.AudioManager;
+import android.media.session.MediaController;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputManager;
 import android.os.Handler;
@@ -19,14 +20,21 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The change stream for the wall panel (docs/panel.md): one JSON line per change, sent to the clients of PanelSocket,
  * never to the system log (titles stay off it). Lines come from Android's own change notices (broadcasts, observers,
  * session callbacks), never from a timer. SessionListener starts it, since that service lives as long as Home may
- * follow media sessions; while it runs, "now" lines come from there too. Every line goes out with Panel.class held,
- * the lock PanelSocket takes to give a new client the current state, so none comes before or in between.
+ * follow media sessions.
+ *
+ * Kept light for the TV: with no client connected a notice is dropped where it arrives, and nothing is read or built.
+ * With one, the thread that got the notice (often Home's main thread) only hands it to OUT, a single thread that reads
+ * the state, builds the line and queues it; that thread ends after 30 s with nothing to do. State is read and lines
+ * are queued with Panel.class held (never taken on the main thread), the lock PanelSocket takes to give a new client the current state, so none comes before or in
+ * between.
  */
 final class Panel {
     static final String TAG = "TvHomePanel";
@@ -34,16 +42,61 @@ final class Panel {
             MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION", STREAM = "android.media.EXTRA_VOLUME_STREAM_TYPE";
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static String lastNow, lastVolume;
+    // No thread until there is work; one at most; it ends when idle. Its single thread keeps the notices in order.
+    private static final ThreadPoolExecutor OUT = new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+    private static volatile Watch watch;
+    private static String lastNow, lastVolume;   // guarded by Panel.class
 
     private Panel() { }
 
-    // ---------- lines ----------
+    /** True while a client is connected; checked first, so a notice with nobody listening costs nothing more. */
+    private static boolean live() {
+        Watch w = watch;
+        return w != null && w.socket.connected();
+    }
 
-    static synchronized void emit(String kind, JSONObject fields) {
-        if (watch == null) return;   // nobody can be connected
+    // ---------- notices: called on any thread, cheap ----------
+
+    /** A list the panel should read again: "apps", "continue" or "input". */
+    static void changed(String kind) {
+        if (live()) OUT.execute(() -> send(kind, fields("changed", true)));
+    }
+
+    /** Home or the panel switched to an input: the panel knows which one without reading /inputs. */
+    static void inputSwitched(Context c, String id) {
+        if (live()) OUT.execute(() -> send("input", fields("current", id)));
+    }
+
+    /** A media session changed; the snapshot is read and compared on OUT. */
+    static void sessions(Context c, List<MediaController> controllers) {
+        if (!live()) return;
+        Context app = c.getApplicationContext();
+        List<MediaController> list = new ArrayList<>(controllers);
+        OUT.execute(() -> now(app, list));
+    }
+
+    private static void volume(Context c) {
+        if (live()) OUT.execute(() -> {
+            synchronized (Panel.class) {   // read with the lock held: not older than a new client's first lines
+                JSONObject v = volumeFields(c);
+                if (v.toString().equals(lastVolume)) return;   // Android sends one notice per stream that follows music
+                lastVolume = v.toString();
+                send("volume", v);
+            }
+        });
+    }
+
+    private static void screen(boolean on) {
+        if (live()) OUT.execute(() -> send("screen", fields("on", on)));
+    }
+
+    // ---------- lines: on OUT or on the socket's accept thread ----------
+
+    private static synchronized void send(String kind, JSONObject fields) {
+        Watch w = watch;
+        if (w == null) return;
         String line = line(kind, fields);
-        if (line != null) watch.socket.send(line);
+        if (line != null) w.socket.send(line);
     }
 
     private static String line(String kind, JSONObject fields) {
@@ -64,31 +117,23 @@ final class Panel {
         return o;
     }
 
-    /** A list the panel should read again: "apps", "continue" or "input". */
-    static void changed(String kind) { emit(kind, fields("changed", true)); }
-
     /**
-     * The whole now-playing snapshot, when it differs from the last one written. position_at_ms is left out of the
-     * comparison: it is worked out from two clocks on every snapshot. A seek still goes out, as position_ms changes.
+     * Sends the snapshot when it differs from the last one sent. position_at_ms is left out of the comparison: it is
+     * worked out from two clocks on every snapshot. A seek still goes out, as position_ms changes.
      */
-    static synchronized void now(Map<String, Object> row) {
-        JSONObject o = Now.json(row);
-        o.remove("position_at_ms");
-        String s = o.toString();
-        if (s.equals(lastNow)) return;
-        lastNow = s;
-        emit("now", Now.json(row));
+    private static void now(Context c, List<MediaController> controllers) {
+        synchronized (Panel.class) {   // read with the lock held: not older than a new client's first lines
+            JSONObject now = Now.json(Now.snapshot(c, controllers));
+            String key = nowKey(now);
+            if (key.equals(lastNow)) return;
+            lastNow = key;
+            send("now", now);
+        }
     }
 
-    /** Home or the panel switched to an input: the panel knows which one without reading /inputs. */
-    static void inputSwitched(Context c, String id) { emit("input", fields("current", id)); }
-
-    static synchronized void volume(Context c) {
-        JSONObject v = volumeFields(c);
-        String key = v.toString();
-        if (key.equals(lastVolume)) return;   // Android sends one notice per stream that follows music
-        lastVolume = key;
-        emit("volume", v);
+    private static String nowKey(JSONObject now) {
+        try { JSONObject o = new JSONObject(now.toString()); o.remove("position_at_ms"); return o.toString(); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
     private static JSONObject volumeFields(Context c) {
@@ -97,11 +142,17 @@ final class Panel {
                 "muted", am.isStreamMute(AudioManager.STREAM_MUSIC));
     }
 
-    /** What a new client gets first: now, volume, screen, then a "changed" line for each list. Runs with the lock held. */
+    /**
+     * What a new client gets first: now, volume, screen, then a "changed" line for each list. Runs on the accept thread
+     * with the lock held, after the client counts as connected, so a change from then on is queued behind these lines.
+     */
     private static List<String> hello(Context c) {
         List<String> out = new ArrayList<>();
-        out.add(line("now", Now.json(Now.snapshot(c, Now.sessions(c)))));
-        out.add(line("volume", volumeFields(c)));
+        JSONObject now = Now.json(Now.snapshot(c, Now.sessions(c))), volume = volumeFields(c);
+        lastNow = nowKey(now);
+        lastVolume = volume.toString();
+        out.add(line("now", now));
+        out.add(line("volume", volume));
         out.add(line("screen", fields("on", c.getSystemService(PowerManager.class).isInteractive())));
         for (String list : new String[]{"input", "apps", "continue"}) out.add(line(list, fields("changed", true)));
         out.removeIf(java.util.Objects::isNull);
@@ -109,8 +160,6 @@ final class Panel {
     }
 
     // ---------- watching ----------
-
-    private static Watch watch;
 
     static synchronized void start(Context context) {
         if (watch != null) return;
@@ -138,9 +187,7 @@ final class Panel {
             }
         };
         private final BroadcastReceiver screen = new BroadcastReceiver() {
-            @Override public void onReceive(Context ctx, Intent i) {
-                emit("screen", fields("on", Intent.ACTION_SCREEN_ON.equals(i.getAction())));
-            }
+            @Override public void onReceive(Context ctx, Intent i) { screen(Intent.ACTION_SCREEN_ON.equals(i.getAction())); }
         };
         private final BroadcastReceiver apps = new BroadcastReceiver() {
             @Override public void onReceive(Context ctx, Intent i) {
@@ -150,7 +197,11 @@ final class Panel {
         };
         // Watch Next rows come in bursts (an app rewrites several at once): one line when they settle.
         private final ContentObserver items = new ContentObserver(MAIN) {
-            @Override public void onChange(boolean self) { MAIN.removeCallbacks(continueChanged); MAIN.postDelayed(continueChanged, 300); }
+            @Override public void onChange(boolean self) {
+                if (!live()) return;
+                MAIN.removeCallbacks(continueChanged);
+                MAIN.postDelayed(continueChanged, 300);
+            }
         };
         private final TvInputManager.TvInputCallback inputs = new TvInputManager.TvInputCallback() {
             @Override public void onInputStateChanged(String id, int state) { changed("input"); }
