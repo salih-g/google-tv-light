@@ -9,7 +9,7 @@ half-watched in the TV's apps, newest first, at most 8. No root.
 .venv/bin/python -I tvclean.py check --fix --yes
 ```
 
-It grants the launcher `READ_TV_LISTINGS` (other apps' Watch Next rows) and lets it follow YouTube's media session
+It grants the launcher `READ_TV_LISTINGS` (other apps' Watch Next rows) and lets it follow the apps' media sessions
 (`cmd notification allow_listener dev.salih.tvhome/dev.salih.tvhome.SessionListener`; Android files this under
 notification access, the launcher reads no notifications). TCL's `APP_AUTO_START` must be allowed too; the command
 checks it.
@@ -46,6 +46,8 @@ The launcher opens the link, so nothing has to be quoted for the shell. With the
 `TvHomeContinue`.
 
 Both are behind Android's `DUMP` permission: the ADB shell holds it, apps installed on the TV can't get it.
+
+To hide an entry or undo that over ADB, and for what else a wall panel can read, see [panel.md](panel.md).
 
 ## Where the entries come from
 
