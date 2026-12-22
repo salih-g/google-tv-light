@@ -129,6 +129,28 @@ adb shell content call --uri content://dev.salih.tvhome.continue --method unhide
 `<id>` is the `id` from `/items`. Both print `Result: Bundle[{ok=true}]`, or `ok=false` when no entry has that id (for
 `unhide`: none with that id is hidden). A hidden entry also comes back on its own once it is watched again.
 
+Jump back or forward in what `/now` shows, by a signed number of milliseconds:
+
+```bash
+adb shell content call --uri content://dev.salih.tvhome.continue --method seek --arg -10000
+```
+
+The launcher works out where playback is at that moment, adds the number, keeps it between 0 and the video's length and
+asks the app to go there. It stays playing or paused as it was. It takes a little over a second on this TV, most of it
+`content` starting up.
+
+| Result | |
+|---|---|
+| `Result: Bundle[{package=…, from_ms=17437, ok=true, to_ms=27437}]` | the app was asked to go to `to_ms`; the new position comes as a `now` line |
+| `Result: Bundle[{ok=false, error=nothing_playing}]` | `/now` has `"state":"none"` |
+| `Result: Bundle[{package=…, ok=false, error=no_seek_to}]` | the app doesn't take it: `seek_to` isn't in its `actions` |
+| `Result: Bundle[{package=…, ok=false, error=unknown_position}]` | the app doesn't say where it is |
+| `Error while accessing provider:…` and an `IllegalArgumentException` | `--arg` is missing or not a whole number |
+
+The order of the fields in the bundle isn't fixed. Jumping to the very end finishes the video: YouTube then starts the
+next one, even when it was paused. Tried with YouTube in December 2026; `cmd media_session dispatch rewind` and
+`fast-forward` don't move it.
+
 ## Change stream
 
 The launcher serves the stream on the abstract Unix socket `tvhome.panel`, reached through the ADB connection (ADB

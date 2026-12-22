@@ -38,6 +38,14 @@ public final class NowPickTest {
         check("never past the end", 12_000L, NowPick.position(NowPick.PLAYING, 10_000, 1_000, 1f, 6_000, 12_000));
         check("unknown stays unknown", -1L, NowPick.position(NowPick.PLAYING, -1, 1_000, 1f, 6_000, 0));
 
+        check("seek forward", 20_000L, NowPick.seekTarget(10_000, 10_000, 60_000));
+        check("seek back", 5_000L, NowPick.seekTarget(15_000, -10_000, 60_000));
+        check("seek stops at the start", 0L, NowPick.seekTarget(4_000, -10_000, 60_000));
+        check("seek stops at the end", 60_000L, NowPick.seekTarget(55_000, 10_000, 60_000));
+        check("seek with unknown length", 65_000L, NowPick.seekTarget(55_000, 10_000, 0));
+        check("huge seeks don't overflow", Arrays.asList(60_000L, 0L), Arrays.asList(
+                NowPick.seekTarget(10_000, Long.MAX_VALUE, 60_000), NowPick.seekTarget(10_000, Long.MIN_VALUE, 60_000)));
+
         check("names", Arrays.asList("playing", "paused", "buffering", "stopped", "none"), Arrays.asList(
                 NowPick.stateName(NowPick.PLAYING), NowPick.stateName(NowPick.PAUSED), NowPick.stateName(NowPick.CONNECTING),
                 NowPick.stateName(NowPick.STOPPED), NowPick.stateName(42)));

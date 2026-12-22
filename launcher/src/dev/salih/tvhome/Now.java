@@ -7,6 +7,7 @@ import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.os.Bundle;
 import android.os.SystemClock;
 
 import org.json.JSONArray;
@@ -45,13 +46,7 @@ final class Now {
 
     /** The snapshot as a row; "state" is "none" and the rest null or 0 when nothing plays. */
     static Map<String, Object> snapshot(Context c, List<MediaController> controllers) {
-        List<NowPick.Session> seen = new ArrayList<>();
-        for (MediaController mc : controllers) {
-            PlaybackState s = mc.getPlaybackState();
-            seen.add(new NowPick.Session(s == null ? NowPick.NONE : s.getState(), s == null ? 0 : s.getLastPositionUpdateTime(),
-                    !title(mc.getMetadata()).isEmpty()));
-        }
-        int at = NowPick.pick(seen);
+        int at = pick(controllers);
         Map<String, Object> row = new LinkedHashMap<>();
         for (String col : COLUMNS) row.put(col, null);
         row.put("state", "none");
@@ -79,6 +74,45 @@ final class Now {
         row.put("duration_ms", duration);
         row.put("actions", actions);
         return row;
+    }
+
+    /** The place in the list of the session to show, or -1. */
+    private static int pick(List<MediaController> controllers) {
+        List<NowPick.Session> seen = new ArrayList<>();
+        for (MediaController mc : controllers) {
+            PlaybackState s = mc.getPlaybackState();
+            seen.add(new NowPick.Session(s == null ? NowPick.NONE : s.getState(), s == null ? 0 : s.getLastPositionUpdateTime(),
+                    !title(mc.getMetadata()).isEmpty()));
+        }
+        return NowPick.pick(seen);
+    }
+
+    /**
+     * Moves what /now shows by `by` ms and leaves it playing or paused as it was. Answers ok with from_ms and to_ms, or
+     * ok=false with an error: nothing_playing, no_seek_to (the app doesn't take it) or unknown_position. ok means the
+     * app was asked; Android gives no answer from it, so the new position shows in /now.
+     */
+    static Bundle seek(Context c, long by) {
+        Bundle out = new Bundle();
+        out.putBoolean("ok", false);
+        List<MediaController> controllers = sessions(c);
+        int at = pick(controllers);
+        MediaController mc = at < 0 ? null : controllers.get(at);
+        PlaybackState s = mc == null ? null : mc.getPlaybackState();
+        if (s == null) { out.putString("error", "nothing_playing"); return out; }
+        out.putString("package", mc.getPackageName());
+        if ((s.getActions() & PlaybackState.ACTION_SEEK_TO) == 0) { out.putString("error", "no_seek_to"); return out; }
+        MediaMetadata m = mc.getMetadata();
+        long duration = m == null ? 0 : m.getLong(MediaMetadata.METADATA_KEY_DURATION);
+        long from = NowPick.position(s.getState(), s.getPosition(), s.getLastPositionUpdateTime(), s.getPlaybackSpeed(),
+                SystemClock.elapsedRealtime(), duration);
+        if (from < 0) { out.putString("error", "unknown_position"); return out; }
+        long to = NowPick.seekTarget(from, by, duration);
+        mc.getTransportControls().seekTo(to);
+        out.putBoolean("ok", true);
+        out.putLong("from_ms", from);
+        out.putLong("to_ms", to);
+        return out;
     }
 
     static JSONObject json(Map<String, Object> row) {

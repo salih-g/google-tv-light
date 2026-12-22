@@ -68,4 +68,11 @@ final class NowPick {
         if (state == PLAYING && updatedAt > 0 && now > updatedAt) pos += (long) ((now - updatedAt) * speed);
         return duration > 0 ? Math.min(pos, duration) : pos;
     }
+
+    /** Where a jump of `by` ms from `position` lands: never before the start, nor past the end when that is known (> 0). */
+    static long seekTarget(long position, long by, long duration) {
+        long end = duration > 0 ? duration : Long.MAX_VALUE;
+        if (by > 0 && by > end - position) return end;   // compared this way round, a huge `by` can't overflow
+        return Math.max(0, position + by);
+    }
 }

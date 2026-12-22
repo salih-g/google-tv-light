@@ -88,27 +88,32 @@ public final class ContinueProvider extends ContentProvider {
     /**
      * `content call --uri content://dev.salih.tvhome.continue --method hide|unhide --arg <id>`: hides a continue-watching
      * entry (as a long press on Home does) or brings a hidden one back. Answers ok=true, or ok=false when no entry has
-     * that id. call() isn't covered by the provider's permission in the manifest, so it checks DUMP itself.
+     * that id. `--method seek --arg <signed ms>` moves what is playing (Now.seek). call() isn't covered by the provider's
+     * permission in the manifest, so it checks DUMP itself.
      */
     @Override public Bundle call(String method, String arg, Bundle extras) {
         Context c = getContext();
         if (c.checkCallingPermission(android.Manifest.permission.DUMP) != PackageManager.PERMISSION_GRANTED)
             throw new SecurityException("needs android.permission.DUMP");
-        if (arg == null || arg.isEmpty()) throw new IllegalArgumentException("--arg <id> is missing");
-        boolean ok;
+        if (arg == null || arg.isEmpty()) throw new IllegalArgumentException("--arg <id or ms> is missing");
+        Bundle out = new Bundle();
         long caller = Binder.clearCallingIdentity();
         try {
             switch (method) {
-                case "hide": ok = Continue.hide(c, arg); break;
-                case "unhide": ok = Continue.unhide(c, arg); break;
-                default: throw new IllegalArgumentException("unknown method " + method + ": hide or unhide");
+                case "hide": out.putBoolean("ok", Continue.hide(c, arg)); break;
+                case "unhide": out.putBoolean("ok", Continue.unhide(c, arg)); break;
+                case "seek": out = Now.seek(c, millis(arg)); break;
+                default: throw new IllegalArgumentException("unknown method " + method + ": hide, unhide or seek");
             }
         } finally {
             Binder.restoreCallingIdentity(caller);
         }
-        Bundle out = new Bundle();
-        out.putBoolean("ok", ok);
         return out;
+    }
+
+    private static long millis(String arg) {
+        try { return Long.parseLong(arg); }
+        catch (NumberFormatException e) { throw new IllegalArgumentException("--arg is milliseconds, like -10000 or 10000, not " + arg); }
     }
 
     /** Apps as Home's grid shows them; dock is the place in the dock from 0, or -1 for an app not in it. */
