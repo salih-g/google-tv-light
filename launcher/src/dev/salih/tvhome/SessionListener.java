@@ -14,9 +14,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Notes where a YouTube video was left (see Played). Android only shows an app's media session to a notification
- * listener, so this is one, but it overrides none of the notification callbacks: no notification is read, and no app's
- * session but YouTube's is followed. It writes when a video pauses, stops or gives way to the next, never on a timer.
+ * Follows the apps' media sessions: notes where a YouTube video was left (see Played), and tells the wall panel what
+ * is playing (Now, Panel). Android only shows an app's media session to a notification listener, so this is one, but it
+ * overrides none of the notification callbacks: no notification is read. It writes when a video pauses, stops or gives
+ * way to the next, and the panel line goes out when a session changes, never on a timer. While it runs it also keeps
+ * the panel's other change notices on (Panel.start).
  */
 public final class SessionListener extends NotificationListenerService {
     private static final long MIN_WATCHED_MS = 30_000;      // a restart from zero must not wipe where it was left
@@ -24,6 +26,8 @@ public final class SessionListener extends NotificationListenerService {
 
     private final ExecutorService writer = Executors.newSingleThreadExecutor();
     private final List<Watched> watched = new ArrayList<>();
+    private final List<Followed> followed = new ArrayList<>();
+    private List<MediaController> controllers = new ArrayList<>();
     private final MediaSessionManager.OnActiveSessionsChangedListener onChange = this::follow;
     private MediaSessionManager sessions;
 
@@ -32,11 +36,14 @@ public final class SessionListener extends NotificationListenerService {
         ComponentName me = new ComponentName(this, SessionListener.class);
         sessions.addOnActiveSessionsChangedListener(onChange, me);
         follow(sessions.getActiveSessions(me));
+        Panel.start(this);
+        Panel.volume(this);
     }
 
     @Override public void onListenerDisconnected() {
         if (sessions != null) sessions.removeOnActiveSessionsChangedListener(onChange);
         follow(null);
+        Panel.stop();
     }
 
     @Override public void onDestroy() {
@@ -45,11 +52,28 @@ public final class SessionListener extends NotificationListenerService {
         super.onDestroy();
     }
 
-    private void follow(List<MediaController> controllers) {
+    private void follow(List<MediaController> now) {
         for (Watched w : watched) w.stop();
         watched.clear();
-        if (controllers == null) return;
-        for (MediaController mc : controllers) if (mc.getPackageName().equals(Played.YOUTUBE)) watched.add(new Watched(mc));
+        for (Followed f : followed) f.mc.unregisterCallback(f);
+        followed.clear();
+        controllers = now == null ? new ArrayList<>() : now;
+        for (MediaController mc : controllers) {
+            if (mc.getPackageName().equals(Played.YOUTUBE)) watched.add(new Watched(mc));
+            followed.add(new Followed(mc));
+        }
+        if (now != null) publish();   // not when disconnecting: sessions may still play, the listener just can't see them
+    }
+
+    private void publish() { Panel.now(Now.snapshot(this, controllers)); }
+
+    /** Any app's session, for the panel's "now" line. */
+    private final class Followed extends MediaController.Callback {
+        final MediaController mc;
+        Followed(MediaController mc) { this.mc = mc; mc.registerCallback(this); }
+        @Override public void onPlaybackStateChanged(PlaybackState state) { publish(); }
+        @Override public void onMetadataChanged(MediaMetadata metadata) { publish(); }
+        @Override public void onSessionDestroyed() { publish(); }
     }
 
     private final class Watched extends MediaController.Callback {

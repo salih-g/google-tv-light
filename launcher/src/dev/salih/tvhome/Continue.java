@@ -96,4 +96,21 @@ final class Continue {
         edit.putLong(e.key(), now).apply();
         c.getContentResolver().notifyChange(ContinueProvider.ITEMS, null);
     }
+
+    /** Hides the entry with this id, as a long press on Home does; false if the list has no such entry. */
+    static boolean hide(Context c, String id) {
+        for (Entry e : entries(c)) if (e.id().equals(id)) { hide(c, e); return true; }
+        return false;
+    }
+
+    /** Brings back an entry hidden by hand; false if none with this id is hidden. */
+    static boolean unhide(Context c, String id) {
+        SharedPreferences.Editor edit = prefs(c).edit();
+        boolean found = false;
+        for (String key : hidden(c).keySet()) if (Entry.idOf(key).equals(id)) { edit.remove(key); found = true; }
+        if (!found) return false;
+        edit.apply();
+        c.getContentResolver().notifyChange(ContinueProvider.ITEMS, null);
+        return true;
+    }
 }

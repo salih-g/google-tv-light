@@ -39,9 +39,12 @@ final class Entry {
     String key() { return pkg + "|" + fold(title); }
 
     /** Short and shell-safe, for the command that opens an entry over ADB. Stays the same between episodes. */
-    String id() {
+    String id() { return idOf(key()); }
+
+    /** The id of the entry with this key(), e.g. a hidden one, which the list no longer holds. */
+    static String idOf(String key) {
         long h = 0xcbf29ce484222325L;   // FNV-1a
-        for (char c : key().toCharArray()) { h ^= c; h *= 0x100000001b3L; }
+        for (char c : key.toCharArray()) { h ^= c; h *= 0x100000001b3L; }
         return String.format(Locale.ROOT, "%016x", h);
     }
 

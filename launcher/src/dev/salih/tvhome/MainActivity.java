@@ -21,8 +21,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.tv.TvContract;
-import android.media.tv.TvInputInfo;
-import android.media.tv.TvInputManager;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -448,14 +446,9 @@ public class MainActivity extends Activity {
 
     private void loadApps() {
         PackageManager pm = getPackageManager();
-        Set<String> hidden = new HashSet<>(Arrays.asList(getResources().getStringArray(R.array.hidden_apps)));
-        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         List<App> list = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+        for (ResolveInfo ri : Apps.launchable(this)) {
             String pkg = ri.activityInfo.packageName;
-            boolean ourSettings = ri.activityInfo.name.equals(SettingsActivity.class.getName());
-            if ((hidden.contains(pkg) && !ourSettings) || !seen.add(pkg)) continue;
             Drawable banner = ri.activityInfo.loadBanner(pm);
             if (banner == null) banner = ri.activityInfo.applicationInfo.loadBanner(pm);
             if (banner == null) banner = ri.loadIcon(pm);
@@ -475,13 +468,9 @@ public class MainActivity extends Activity {
     private App find(String pkg) { for (App a : apps) if (a.pkg.equals(pkg)) return a; return null; }
 
     /** Dock order: what the owner arranged on the TV, else the list in config.xml. */
-    private List<String> dockPackages() {
-        String saved = prefs.getString("dock", null);
-        if (saved != null) return new ArrayList<>(Arrays.asList(saved.split(",")));
-        return new ArrayList<>(Arrays.asList(getResources().getStringArray(R.array.dock_apps)));
-    }
+    private List<String> dockPackages() { return Apps.arranged(this); }
 
-    private void saveDock(List<String> pkgs) { prefs.edit().putString("dock", String.join(",", pkgs)).apply(); }
+    private void saveDock(List<String> pkgs) { Apps.saveArranged(this, pkgs); }
 
     private void fillDock() {
         fillDock(lastDockFocus != null && lastDockFocus.getTag() instanceof App ? ((App) lastDockFocus.getTag()).pkg : null);
@@ -494,10 +483,11 @@ public class MainActivity extends Activity {
 
     private void fillDock(String focusedPkg) {
         dock.removeAllViews(); lastDockFocus = null;
+        Set<String> installed = new HashSet<>();
+        for (App a : apps) installed.add(a.pkg);
         List<App> order = new ArrayList<>();
-        for (String pkg : dockPackages()) { App a = find(pkg); if (a != null) order.add(a); }
+        for (String pkg : Apps.dock(this, installed, opens)) order.add(find(pkg));
         if (order.isEmpty()) order = apps.subList(0, Math.min(7, apps.size())); // nothing configured is installed
-        else if (dockByUse()) Collections.sort(order, (x, y) -> opens.getOrDefault(y.pkg, 0) - opens.getOrDefault(x.pkg, 0)); // stable: ties keep the arranged order
         int w = dp(112), h = dp(63);
         for (App a : order) {
             View tile = tile(a, w, h);
@@ -763,65 +753,23 @@ public class MainActivity extends Activity {
 
     // ---------- inputs ----------
 
-    /**
-     * kind: HDMI, another passthrough port (AV), or the Live TV app. power: ON/OFF for a device the TV knows by HDMI-CEC,
-     * PLUGGED for a port with something in it but no power info, EMPTY for a port with nothing in it (or AV, which has
-     * no hotplug detection), NONE for Live TV.
-     */
+    /** A row of the inputs menu or a pill; the constants are Inputs.Input's. */
     private static final class Input {
-        static final int HDMI = 0, OTHER = 1, LIVE = 2;
-        static final int NONE = 0, EMPTY = 1, PLUGGED = 2, OFF = 3, ON = 4;
+        static final int HDMI = Inputs.Input.HDMI, OTHER = Inputs.Input.OTHER, LIVE = Inputs.Input.LIVE;
+        static final int NONE = Inputs.Input.NONE, EMPTY = Inputs.Input.EMPTY, PLUGGED = Inputs.Input.PLUGGED,
+                OFF = Inputs.Input.OFF, ON = Inputs.Input.ON;
         final String label; final int icon, kind, power; final Runnable open;
         Input(String l, int i, int k, int p, Runnable o) { label = l; icon = i; kind = k; power = p; open = o; }
         boolean device() { return power >= PLUGGED; }
     }
 
-    /**
-     * Devices first (on, then off), then the empty ports, then Live TV. The public input state can't tell a sleeping
-     * device from an empty port on this TCL (both CONNECTED_STANDBY on the port, and the CEC device's own input stays
-     * CONNECTED while it sleeps), so a CEC device's power comes from Cec; a port with a CEC device behind it shows the
-     * device (its input switches to the port and wakes it) instead of the bare port.
-     */
+    /** Inputs.list with what each one does when chosen here. */
     private List<Input> inputs() {
         List<Input> list = new ArrayList<>();
-        String liveTv = getString(R.string.live_tv_package);
-        Intent live = getPackageManager().getLeanbackLaunchIntentForPackage(liveTv);
-        if (live == null) live = getPackageManager().getLaunchIntentForPackage(liveTv);
-        final boolean hasTvApp = live != null;
-        TvInputManager tim = (TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
-        List<TvInputInfo> all = new ArrayList<>();
-        if (tim != null) for (TvInputInfo t : tim.getTvInputList()) if (t.isPassthroughInput()) all.add(t);
-        java.util.Set<String> parents = new java.util.HashSet<>();
-        int children = 0;
-        for (TvInputInfo t : all) if (t.getParentId() != null) { parents.add(t.getParentId()); children++; }
-        for (TvInputInfo t : all) {
-            final String id = t.getId();
-            if (parents.contains(id)) continue;   // its CEC device stands for it
-            CharSequence custom = t.loadCustomLabel(this), name = t.loadLabel(this); // custom = the name the owner gave the input (e.g. "PlayStation 5")
-            String label = custom != null && custom.length() > 0 ? custom.toString() : name == null ? id : name.toString();
-            boolean isHdmi = t.getType() == TvInputInfo.TYPE_HDMI;
-            int power;
-            if (t.getParentId() != null) {
-                Cec.Device d = Cec.byName(name == null ? null : name.toString());
-                if (d == null && children == 1) d = Cec.only();
-                power = d == null ? Input.PLUGGED : d.on() ? Input.ON : Input.OFF;
-            } else {
-                int state;
-                try { state = isHdmi ? tim.getInputState(id) : -1; } catch (RuntimeException e) { state = -1; }
-                power = state == TvInputManager.INPUT_STATE_CONNECTED ? Input.PLUGGED : Input.EMPTY;
-            }
-            list.add(new Input(label, isHdmi ? R.drawable.ic_hdmi : R.drawable.ic_av, isHdmi ? Input.HDMI : Input.OTHER, power, () -> {
-                Intent i = new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(id));
-                if (hasTvApp) i.setPackage(liveTv); // the TV app renders passthrough inputs
-                try { startActivity(i); } catch (RuntimeException e) {
-                    Intent picker = getPackageManager().getLaunchIntentForPackage(getString(R.string.input_picker_package));
-                    if (picker != null) launch(picker);
-                }
+        for (Inputs.Input in : Inputs.list(this))
+            list.add(new Input(in.label, in.icon, in.kind, in.power, () -> {
+                try { Inputs.open(this, in.id); } catch (RuntimeException e) { setFocusedName(getString(R.string.could_not_open)); }
             }));
-        }
-        // Stable sort: devices on, then off/plugged, then empty ports; HDMI before AV within each, in the TV's order.
-        java.util.Collections.sort(list, (a, b) -> a.power != b.power ? b.power - a.power : a.kind - b.kind);
-        if (hasTvApp) { final Intent li = live; list.add(new Input(getString(R.string.live_tv), R.drawable.ic_live_tv, Input.LIVE, Input.NONE, () -> launch(li))); }
         return list;
     }
 

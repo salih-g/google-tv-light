@@ -1,0 +1,116 @@
+package dev.salih.tvhome;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
+import android.os.SystemClock;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What is playing now, across every app's media session (NowPick chooses one). Read from Android each time, so it is
+ * right even before SessionListener has connected; needs that listener allowed, else it says nothing is playing.
+ */
+final class Now {
+    static final String[] COLUMNS = {"state", "package", "app", "title", "subtitle", "position_ms", "position_at_ms",
+            "speed", "duration_ms", "actions"};
+
+    private static final long[] ACTIONS = {PlaybackState.ACTION_PLAY, PlaybackState.ACTION_PAUSE, PlaybackState.ACTION_PLAY_PAUSE,
+            PlaybackState.ACTION_STOP, PlaybackState.ACTION_SEEK_TO, PlaybackState.ACTION_FAST_FORWARD, PlaybackState.ACTION_REWIND,
+            PlaybackState.ACTION_SKIP_TO_NEXT, PlaybackState.ACTION_SKIP_TO_PREVIOUS};
+    private static final String[] ACTION_NAMES = {"play", "pause", "play_pause", "stop", "seek_to", "fast_forward", "rewind",
+            "next", "previous"};
+
+    private Now() { }
+
+    static List<MediaController> sessions(Context c) {
+        try {
+            MediaSessionManager m = c.getSystemService(MediaSessionManager.class);
+            return m.getActiveSessions(new ComponentName(c, SessionListener.class));
+        } catch (SecurityException notAllowed) {   // the listener isn't allowed: no app's session is visible
+            return new ArrayList<>();
+        }
+    }
+
+    /** The snapshot as a row; "state" is "none" and the rest null or 0 when nothing plays. */
+    static Map<String, Object> snapshot(Context c, List<MediaController> controllers) {
+        List<NowPick.Session> seen = new ArrayList<>();
+        for (MediaController mc : controllers) {
+            PlaybackState s = mc.getPlaybackState();
+            seen.add(new NowPick.Session(s == null ? NowPick.NONE : s.getState(), s == null ? 0 : s.getLastPositionUpdateTime(),
+                    !title(mc.getMetadata()).isEmpty()));
+        }
+        int at = NowPick.pick(seen);
+        Map<String, Object> row = new LinkedHashMap<>();
+        for (String col : COLUMNS) row.put(col, null);
+        row.put("state", "none");
+        row.put("position_ms", -1L); row.put("position_at_ms", 0L); row.put("speed", 0.0); row.put("duration_ms", 0L);
+        row.put("actions", new JSONArray());
+        if (at < 0) return row;
+
+        MediaController mc = controllers.get(at);
+        PlaybackState s = mc.getPlaybackState();
+        MediaMetadata m = mc.getMetadata();
+        long duration = m == null ? 0 : Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
+        // The session's clock is elapsedRealtime; the panel gets wall-clock time so it can run the position on itself.
+        long updated = s.getLastPositionUpdateTime();
+        long wallAt = updated > 0 ? System.currentTimeMillis() - (SystemClock.elapsedRealtime() - updated) : System.currentTimeMillis();
+        JSONArray actions = new JSONArray();
+        for (int i = 0; i < ACTIONS.length; i++) if ((s.getActions() & ACTIONS[i]) != 0) actions.put(ACTION_NAMES[i]);
+        row.put("state", NowPick.stateName(s.getState()));
+        row.put("package", mc.getPackageName());
+        row.put("app", label(c, mc.getPackageName()));
+        row.put("title", title(m));
+        row.put("subtitle", subtitle(m));
+        row.put("position_ms", s.getPosition() < 0 ? -1L : s.getPosition());
+        row.put("position_at_ms", wallAt);
+        row.put("speed", (double) s.getPlaybackSpeed());
+        row.put("duration_ms", duration);
+        row.put("actions", actions);
+        return row;
+    }
+
+    static JSONObject json(Map<String, Object> row) {
+        JSONObject o = new JSONObject();
+        try {
+            for (Map.Entry<String, Object> v : row.entrySet()) o.put(v.getKey(), v.getValue() == null ? JSONObject.NULL : v.getValue());
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);   // only for NaN and infinities
+        }
+        return o;
+    }
+
+    private static String title(MediaMetadata m) {
+        if (m == null) return "";
+        String t = m.getString(MediaMetadata.METADATA_KEY_TITLE);
+        if (t == null || t.trim().isEmpty()) t = m.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+        return t == null ? "" : t.trim();
+    }
+
+    /** The artist, or for a series the episode as the app words it. */
+    private static String subtitle(MediaMetadata m) {
+        if (m == null) return null;
+        for (String key : new String[]{MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_ALBUM}) {
+            String v = m.getString(key);
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return null;
+    }
+
+    static String label(Context c, String pkg) {
+        PackageManager pm = c.getPackageManager();
+        try { return String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0))); }
+        catch (PackageManager.NameNotFoundException gone) { return pkg; }
+    }
+}
