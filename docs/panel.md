@@ -15,7 +15,8 @@ The same setup as continue watching:
 
 `/now` and the change stream need the launcher's session listener allowed
 (`cmd notification allow_listener dev.salih.tvhome/dev.salih.tvhome.SessionListener`). Without it `/now` always says
-`"state":"none"` and no lines are written.
+`"state":"none"`, and there is no stream socket: connecting fails at once (dadb: the stream is refused; `nc` through
+`adb forward`: the connection closes right away).
 
 Device power and the current input in `/inputs` come from the TV's HDMI-CEC service, which the launcher reads over its
 own ADB connection to the TV. That works once Home's settings have done something over ADB on this TV and the TV
@@ -130,18 +131,47 @@ adb shell content call --uri content://dev.salih.tvhome.continue --method unhide
 
 ## Change stream
 
-```bash
-adb shell logcat -v raw -s TvHomePanel:I
+The launcher serves the stream on the abstract Unix socket `tvhome.panel`, reached through the ADB connection (ADB
+service `localabstract:tvhome.panel`). Only the ADB shell's user (uid 2000) may connect; that is the user ADB's own
+connections run as. Nothing goes to the system log.
+
+```kotlin
+val stream = dadb.open("localabstract:tvhome.panel")   // AdbStream: read lines from stream.source, write to stream.sink
 ```
 
-One JSON line per change; every line has `kind` and `at` (Unix time in milliseconds). Lines come from Android's own
-change notices, never from a timer. logcat first prints the lines still in the log buffer, then follows. Start it,
-then read `/now` and the lists once, then read a list again after each `changed` line.
+From a computer, for a look:
+
+```bash
+adb forward tcp:7070 localabstract:tvhome.panel
+```
+
+```bash
+nc localhost 7070
+```
+
+Lines are UTF-8 JSON, one per event, each ending in `\n`; every line has `kind` and `at` (Unix time in milliseconds).
+They come from Android's own change notices, never from a timer.
+
+**First lines.** On connecting, the client first gets the current state, in this order: `now` (the full snapshot),
+`volume`, `screen`, then `{"changed":true}` lines for `input`, `apps` and `continue`. Read `/inputs`, `/apps` and
+`/items` on those. After that only changes come. The first lines and the live ones are queued under the same lock,
+so no change is lost between them or arrives out of order.
+
+**Heartbeat.** The TV never sends anything on a timer (the launcher's rule; see CONTRIBUTING.md). The client sends a
+line, an empty one is enough, every 15 s, and the launcher answers each with an empty line, in order with the other
+lines. The client treats 40 s without any line as gone (the TV went to sleep without closing the connection) and
+reconnects. The launcher closes a client that has sent nothing for 40 s, so a client that never sends a heartbeat is
+dropped after 40 s.
+
+**A slow or lost client.** Each client has its own queue of 256 lines and its own two threads; Home, the media
+session callbacks and the other clients never wait for it. A client whose queue fills up, or that can't be written to
+for 40 s, is closed; on reconnecting it gets the current state again. At most 4 clients at once: a fifth closes the
+oldest, which is most likely a dead one.
 
 | `kind` | Fields | When |
 |---|---|---|
-| `now` | the whole `/now` row | a session starts, stops, pauses, seeks or changes title; written only when something differs from the last line |
-| `volume` | `level`, `max` (TV's music volume, 0–`max`), `muted` | the volume or mute changes, and once when the launcher starts following sessions |
+| `now` | the whole `/now` row | a session starts, stops, pauses, seeks or changes title; sent only when something other than `position_at_ms` differs from the last one |
+| `volume` | `level`, `max` (TV's music volume, 0–`max`), `muted` | the volume or mute changes |
 | `screen` | `on` | the screen turns on or off |
 | `input` | `current` (an input id) | Home or the panel switched to that input |
 | `input` | `changed: true` | an input or its device changed state: read `/inputs` again |
@@ -156,6 +186,19 @@ then read `/now` and the lists once, then read a list again after each `changed`
 {"kind":"input","at":1798012371000,"changed":true}
 {"kind":"apps","at":1798012380000,"changed":true}
 {"kind":"continue","at":1798012390000,"changed":true}
+```
+
+A connection's first lines, then a heartbeat answer and a change:
+
+```
+{"kind":"now","at":1798012400100,"state":"playing","package":"com.google.android.youtube.tv","app":"YouTube","title":"Yaprak Dökümü 21. Bölüm - Full Bölüm","subtitle":"Yaprak Dökümü","position_ms":770480,"position_at_ms":1798012399870,"speed":1,"duration_ms":5521000,"actions":["play","pause","seek_to","fast_forward","rewind","next","previous"]}
+{"kind":"volume","at":1798012400101,"level":24,"max":100,"muted":false}
+{"kind":"screen","at":1798012400101,"on":true}
+{"kind":"input","at":1798012400101,"changed":true}
+{"kind":"apps","at":1798012400101,"changed":true}
+{"kind":"continue","at":1798012400101,"changed":true}
+
+{"kind":"volume","at":1798012421500,"level":26,"max":100,"muted":false}
 ```
 
 Not in the stream: switching inputs with the TV's own remote or menu (the TV doesn't tell apps; read `/inputs`), and
