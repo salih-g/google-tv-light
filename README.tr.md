@@ -167,6 +167,9 @@ açar, uzun basmak yeniden izlenene kadar gizler. Bir tablet ya da betik aynı l
 açabilir. Bir kez `tvclean.py check --fix --yes` ile açılır; komutlar, alanlar ve kayıtların nereden geldiği
 [docs/continue-watching.md](docs/continue-watching.md) dosyasında (İngilizce).
 
+**Sistem günlüğü.** Ana ekran, Android'in kendi günlüğünün son 24 saatini TV'de tutar ve eskisini siler; böylece bir
+çökmeden önce ne olduğu sonradan okunabilir: [docs/system-log.md](docs/system-log.md) (İngilizce).
+
 **Dock.** Odaklanan uygulamaya bir cam levha kayar ve alttan uygulamanın kendi renginde yumuşak bir
 ışık yükselir; ikisi de her harekette bir kez çizilir, boştayken hiçbir şey animasyon yapmaz.
 

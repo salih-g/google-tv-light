@@ -168,6 +168,9 @@ others, OK opens it where it was left, a long press hides it until it is watched
 read the same list and open an entry over ADB. Turn it on once with `tvclean.py check --fix --yes`; the commands,
 the fields and where the entries come from are in [docs/continue-watching.md](docs/continue-watching.md).
 
+**System log.** Home keeps the last 24 hours of Android's own log on the TV and deletes older lines, so what led to a
+crash can still be read: [docs/system-log.md](docs/system-log.md).
+
 **Dock.** A glass slab slides to the focused app and a soft light in the app's own colour rises
 from below; both are drawn once per move, nothing animates while idle.
 

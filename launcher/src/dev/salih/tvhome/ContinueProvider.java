@@ -13,12 +13,16 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.util.Base64;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,7 +46,22 @@ public final class ContinueProvider extends ContentProvider {
     private static final String[] INPUT_COLUMNS = {"id", "label", "kind", "power", "port", "current"};
     private static final int ICON_PX = 64;
 
-    @Override public boolean onCreate() { return true; }
+    /** Runs whenever Home's process starts, whatever started it: the system log is kept from there on. */
+    @Override public boolean onCreate() {
+        SystemLog.start(getContext());
+        return true;
+    }
+
+    /** `content read --uri content://dev.salih.tvhome.continue/log`: the last day of the system's log (SystemLog). */
+    @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        if (!"/log".equals(uri.getPath()) || !"r".equals(mode)) throw new FileNotFoundException("only /log, to read: " + uri);
+        LogStore store = SystemLog.store(getContext());
+        return openPipeHelper(uri, "text/plain", null, null, (pipe, u, type, opts, arg) -> {
+            try (FileOutputStream out = new FileOutputStream(pipe.getFileDescriptor())) {
+                store.copyTo(out);
+            } catch (IOException ignored) { /* the reader left */ }
+        });
+    }
 
     /** Projection "json" gives each row as one JSON object: titles may hold the ", " that `content query` separates with. */
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {

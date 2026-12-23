@@ -483,6 +483,9 @@ def cmd_check(dev, args):
         if "READ_TV_LISTINGS: granted=true" not in sh(dev, f"dumpsys package {OUR_HOME.split('/')[0]} | grep READ_TV_LISTINGS"):
             drift.append("Home can't read what to continue watching (READ_TV_LISTINGS)")
             actions.append(f"pm grant {OUR_HOME.split('/')[0]} android.permission.READ_TV_LISTINGS")
+        if "READ_LOGS: granted=true" not in sh(dev, f"dumpsys package {OUR_HOME.split('/')[0]} | grep READ_LOGS"):
+            drift.append("Home can't keep the last day of the system's log (READ_LOGS)")
+            actions.append(f"pm grant {OUR_HOME.split('/')[0]} android.permission.READ_LOGS")
         if OUR_SESSIONS not in sh(dev, "settings get secure enabled_notification_listeners"):
             drift.append("Home can't see where YouTube videos were left (media session access)")
             actions.append(f"cmd notification allow_listener {OUR_SESSIONS}")

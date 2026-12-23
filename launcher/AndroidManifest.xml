@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
 
+    <!-- granted over ADB: the last day of the system's log, to see what led to a crash (SystemLog) -->
+    <uses-permission android:name="android.permission.READ_LOGS" />
+
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
