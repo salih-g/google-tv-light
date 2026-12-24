@@ -190,6 +190,10 @@ değilken tamamen durur. Ana ekran ayarları > Duvar kâğıdı'ndan seçilir.
 ve son 24 saati (sorgu, engellenen, ortalama süre) gösterir, korumayı 5 dakika duraklatıp geri
 açabilir. Şifre uygulamanın özel deposunda kalır.
 
+**Home ile açılma.** TV, kapatıldığında ekranda ne varsa onunla açılır. Bu bir HDMI girişiyse oradaki
+cihaza ekranda olduğunu da bildirir (CEC Set Stream Path) ve uyuyan konsolu uyandırır. Bu yüzden
+yukarıdaki erişilebilirlik servisi TV kapanırken Home'u açar. Girişi seçmek konsolu yine uyandırır.
+
 **Ekran koruyucu.** Duvar kağıtları tam ekran, büyük saat, tarih ve hava durumu. Sadece beş
 dakikada bir sahne geçişi ve dakika güncellemesi için kare çizer, gerisinde boşta durur; Google'ın
 ambient ekran koruyucusu sürekli animasyon yapıyor, takılıyor ve çalışırken yaklaşık 250 MB

@@ -2,9 +2,13 @@ package dev.salih.tvhome;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.util.Log;
 import android.util.SparseBooleanArray;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
@@ -15,6 +19,11 @@ import android.view.accessibility.AccessibilityEvent;
  * do nothing. Key filtering runs before that handler, so the buttons are taken here and the app opened directly.
  * Mapping: Home settings (SettingsActivity.keyTarget), defaults from R.array.app_keys ("keycode|package", "@apps" for
  * the all-apps grid, "@off" to leave the key to the TV). Other keys pass through.
+ *
+ * It also brings Home up as the TV turns off, so the TV turns on to Home. The TV otherwise comes back to whatever was
+ * on screen, and coming back to an HDMI input sends that device a CEC Set Stream Path, which wakes a sleeping console.
+ * It lives here because this service always runs, and Android lets an accessibility service open an activity from the
+ * background.
  */
 public final class KeyService extends AccessibilityService {
     static final String ACTION_SHOW_APPS = "dev.salih.tvhome.action.SHOW_APPS";
@@ -23,6 +32,27 @@ public final class KeyService extends AccessibilityService {
 
     private final SparseBooleanArray taken = new SparseBooleanArray();   // keycodes whose DOWN we consumed
     private android.content.SharedPreferences prefs;
+
+    /** SCREEN_OFF is the TV going to standby, not the screensaver. The Home intent goes to whichever Home is chosen. */
+    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            try {
+                startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (ActivityNotFoundException | SecurityException e) {
+                Log.w("KeyService", "Home not opened at power-off", e);
+            }
+        }
+    };
+
+    @Override public void onCreate() {
+        super.onCreate();
+        registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+    }
+
+    @Override public void onDestroy() {
+        unregisterReceiver(screenOff);
+        super.onDestroy();
+    }
 
     @Override protected void onServiceConnected() { prefs = getSharedPreferences(Sky.PREFS, MODE_PRIVATE); }
 

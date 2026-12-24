@@ -192,6 +192,11 @@ Wallpaper.
 protection state and the last 24 hours (queries, blocked, average time) and can pause protection
 for 5 minutes or turn it back on. The password stays in the app's private storage.
 
+**Turning on to Home.** The TV comes back on to whatever was on screen when it was turned off. When that is
+an HDMI input, it also tells the device there that it is on screen (CEC Set Stream Path), which wakes a
+sleeping console. So the accessibility service above opens Home as the TV turns off. Choosing the input
+still wakes the console.
+
 **Screensaver.** The wallpapers full screen with a large clock, the date and the weather. It draws
 a frame only for a scene change every five minutes and the minute tick, then sits idle; Google's
 ambient screensaver animated constantly, stuttered, and holds about 250 MB while it runs (it is put
