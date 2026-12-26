@@ -2,6 +2,7 @@ package dev.salih.tvhome;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.Objects;
 
 /** The now-playing rules, run on the computer by launcher/test.sh. */
@@ -31,6 +32,18 @@ public final class NowPickTest {
         check("a paused session with no title is nothing", -1, NowPick.pick(Arrays.asList(s(NowPick.PAUSED, 100, false))));
         check("stopped, error and none are nothing", -1, NowPick.pick(Arrays.asList(
                 s(NowPick.STOPPED, 100, true), s(NowPick.ERROR, 200, true), s(NowPick.NONE, 300, true))));
+
+        // The session ends right after the first read, so a second one would answer null (this crashed Home on 26 December).
+        Iterator<Integer> reads = Arrays.asList(NowPick.PLAYING, null).iterator();
+        NowPick.Choice<String, Integer> ending = NowPick.choose(Arrays.asList("youtube"), c -> reads.next(),
+                (c, state) -> s(state == null ? NowPick.NONE : state, 100, true));
+        check("a session that ends while being read keeps the state it was chosen by", NowPick.PLAYING, ending.state);
+        NowPick.Choice<String, Integer> second = NowPick.choose(Arrays.asList("paused", "playing"),
+                c -> c.equals("playing") ? NowPick.PLAYING : NowPick.PAUSED, (c, state) -> s(state, 100, true));
+        check("the choice pairs the controller with its own state", Arrays.asList("playing", NowPick.PLAYING),
+                Arrays.asList(second.controller, second.state));
+        check("a session without a state is not chosen", null, NowPick.choose(Arrays.asList("empty"), c -> (Integer) null,
+                (c, state) -> s(state == null ? NowPick.NONE : state, 0, true)));
 
         check("position runs on while playing", 15_000L, NowPick.position(NowPick.PLAYING, 10_000, 1_000, 1f, 6_000, 0));
         check("at double speed", 20_000L, NowPick.position(NowPick.PLAYING, 10_000, 1_000, 2f, 6_000, 0));

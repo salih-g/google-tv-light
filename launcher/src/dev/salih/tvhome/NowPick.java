@@ -1,6 +1,9 @@
 package dev.salih.tvhome;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 /**
  * Which media session is "now playing" when several apps have one: Android keeps sessions of apps left paused in the
@@ -16,7 +19,29 @@ final class NowPick {
         Session(int state, long changedAt, boolean hasTitle) { this.state = state; this.changedAt = changedAt; this.hasTitle = hasTitle; }
     }
 
+    /** The chosen session's controller, with the state it was chosen by. */
+    static final class Choice<C, S> {
+        final C controller; final S state;
+        Choice(C controller, S state) { this.controller = controller; this.state = state; }
+    }
+
     private NowPick() { }
+
+    /**
+     * The session to show, or null for "nothing playing". Each state is read once and handed back with the choice: an
+     * app can end its session at any moment, and a second read would then answer null for a session just seen playing.
+     */
+    static <C, S> Choice<C, S> choose(List<C> controllers, Function<C, S> stateOf, BiFunction<C, S, Session> describe) {
+        List<S> states = new ArrayList<>();
+        List<Session> seen = new ArrayList<>();
+        for (C c : controllers) {
+            S state = stateOf.apply(c);
+            states.add(state);
+            seen.add(describe.apply(c, state));
+        }
+        int at = pick(seen);
+        return at < 0 ? null : new Choice<>(controllers.get(at), states.get(at));
+    }
 
     /**
      * The index of the session to show, or -1 for "nothing playing". One that plays (or is about to: buffering, seeking,

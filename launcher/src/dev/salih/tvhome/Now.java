@@ -46,16 +46,16 @@ final class Now {
 
     /** The snapshot as a row; "state" is "none" and the rest null or 0 when nothing plays. */
     static Map<String, Object> snapshot(Context c, List<MediaController> controllers) {
-        int at = pick(controllers);
+        NowPick.Choice<MediaController, PlaybackState> chosen = choose(controllers);
         Map<String, Object> row = new LinkedHashMap<>();
         for (String col : COLUMNS) row.put(col, null);
         row.put("state", "none");
         row.put("position_ms", -1L); row.put("position_at_ms", 0L); row.put("speed", 0.0); row.put("duration_ms", 0L);
         row.put("actions", new JSONArray());
-        if (at < 0) return row;
+        if (chosen == null) return row;
 
-        MediaController mc = controllers.get(at);
-        PlaybackState s = mc.getPlaybackState();
+        MediaController mc = chosen.controller;
+        PlaybackState s = chosen.state;
         MediaMetadata m = mc.getMetadata();
         long duration = m == null ? 0 : Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
         // The session's clock is elapsedRealtime; the panel gets wall-clock time so it can run the position on itself.
@@ -76,15 +76,11 @@ final class Now {
         return row;
     }
 
-    /** The place in the list of the session to show, or -1. */
-    private static int pick(List<MediaController> controllers) {
-        List<NowPick.Session> seen = new ArrayList<>();
-        for (MediaController mc : controllers) {
-            PlaybackState s = mc.getPlaybackState();
-            seen.add(new NowPick.Session(s == null ? NowPick.NONE : s.getState(), s == null ? 0 : s.getLastPositionUpdateTime(),
-                    !title(mc.getMetadata()).isEmpty()));
-        }
-        return NowPick.pick(seen);
+    /** The session to show with the state it was chosen by, or null. */
+    private static NowPick.Choice<MediaController, PlaybackState> choose(List<MediaController> controllers) {
+        return NowPick.choose(controllers, MediaController::getPlaybackState, (mc, s) -> new NowPick.Session(
+                s == null ? NowPick.NONE : s.getState(), s == null ? 0 : s.getLastPositionUpdateTime(),
+                !title(mc.getMetadata()).isEmpty()));
     }
 
     /**
@@ -95,11 +91,10 @@ final class Now {
     static Bundle seek(Context c, long by) {
         Bundle out = new Bundle();
         out.putBoolean("ok", false);
-        List<MediaController> controllers = sessions(c);
-        int at = pick(controllers);
-        MediaController mc = at < 0 ? null : controllers.get(at);
-        PlaybackState s = mc == null ? null : mc.getPlaybackState();
-        if (s == null) { out.putString("error", "nothing_playing"); return out; }
+        NowPick.Choice<MediaController, PlaybackState> chosen = choose(sessions(c));
+        if (chosen == null) { out.putString("error", "nothing_playing"); return out; }
+        MediaController mc = chosen.controller;
+        PlaybackState s = chosen.state;
         out.putString("package", mc.getPackageName());
         if ((s.getActions() & PlaybackState.ACTION_SEEK_TO) == 0) { out.putString("error", "no_seek_to"); return out; }
         MediaMetadata m = mc.getMetadata();
